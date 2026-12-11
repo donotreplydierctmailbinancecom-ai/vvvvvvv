@@ -4,16 +4,23 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:gravity="center"
-    android:background="@color/white"
+    android:background="#000000"
     android:padding="32dp">
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="UNLOCKED!\nWelcome to Kiosk App."
-        android:textColor="@color/black"
-        android:textSize="24sp"
+        android:text="ACCESS GRANTED"
+        android:textColor="#00FF00"
+        android:textSize="32sp"
         android:textStyle="bold"
-        android:gravity="center"/>
+        android:layout_marginBottom="16dp"/>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="System Unlocked"
+        android:textColor="#FFFFFF"
+        android:textSize="18sp"/>
         
 </LinearLayout>
