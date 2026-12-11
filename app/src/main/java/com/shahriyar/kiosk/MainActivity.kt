@@ -1,16 +1,23 @@
 package com.shahriyar.kiosk
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.Settings
+import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -22,10 +29,12 @@ import kotlin.concurrent.thread
 class MainActivity : AppCompatActivity() {
 
     private lateinit var passwordDisplay: TextView
+    private lateinit var mainLayout: LinearLayout
+    private lateinit var fakeGreenLine: View
+    
     private var enteredPassword = StringBuilder()
-    private val correctPassword = "1234" // টেস্ট পাসওয়ার্ড
-
-    // সাইরেন এবং ভাইব্রেশনের ভেরিয়েবল
+    private val correctPassword = "1234"
+    
     private var isAlarmPlaying = false
     private var sirenThread: Thread? = null
     private var vibrator: Vibrator? = null
@@ -33,15 +42,10 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         
-        // ১. স্ক্রিন সবসময় জাগিয়ে রাখা
+        // ফুল স্ক্রিন এবং ব্রাইটনেস
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.attributes = window.attributes.apply { screenBrightness = 1.0f }
         
-        // ২. স্ক্রিনের ব্রাইটনেস সর্বোচ্চ (100%)
-        window.attributes = window.attributes.apply {
-            screenBrightness = 1.0f
-        }
-
-        // ৩. স্ট্যাটাস বার এবং নেভিগেশন বার হাইড করা (Full Screen)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.hide(WindowInsetsCompat.Type.systemBars())
@@ -50,12 +54,37 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         passwordDisplay = findViewById(R.id.passwordDisplay)
+        mainLayout = findViewById(R.id.mainLayout)
+        fakeGreenLine = findViewById(R.id.fakeGreenLine)
         
-        // ভাইব্রেটর সার্ভিস চালু করা
         vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
 
+        // পারমিশন চেক এবং চাওয়া
+        checkAndRequestPermissions()
+
         setupKeypad()
-        startSirenAndVibration() // অ্যাপ ওপেন হওয়ার সাথে সাথে শুরু
+        
+        // অ্যানিমেশন এবং অ্যালার্ম শুরু
+        startScreenBlink()
+        startFakeGreenLine()
+        startSirenAndVibration()
+    }
+
+    private fun checkAndRequestPermissions() {
+        // ওভারলে পারমিশন না থাকলে সেটিংসে পাঠাবে
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "অনুমতি দিন (Overlay Permission)", Toast.LENGTH_LONG).show()
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(intent)
+        }
+        
+        // ভাইব্রেশন পারমিশন (Android 13+ এ আলাদা করে চাইতে হয় না, তবে কোডে রাখা ভালো)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // এখানে আমরা ভাইব্রেশনের জন্য সরাসরি পারমিশন চাইবো না কারণ এটি নরমাল পারমিশন
+        }
     }
 
     private fun setupKeypad() {
@@ -82,12 +111,10 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btnUnlock).setOnClickListener {
             if (enteredPassword.toString() == correctPassword) {
-                // সঠিক পাসওয়ার্ড: সাইরেন ও ভাইব্রেশন বন্ধ করে আনলক স্ক্রিনে যাও
                 stopSirenAndVibration()
-                Toast.makeText(this, "Unlocked!", Toast.LENGTH_SHORT).show()
+                stopAnimations()
                 showUnlockedScreen()
             } else {
-                // ভুল পাসওয়ার্ড: সাইরেন তো এমনিতেই বাজছে
                 Toast.makeText(this, "Wrong Password!", Toast.LENGTH_SHORT).show()
                 enteredPassword.clear()
                 updateDisplay()
@@ -100,17 +127,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ==========================================
-    // ১. ভয়ংকর সাইরেন ও ভাইব্রেশন চালু করার ফাংশন
+    // ১. স্ক্রিন ব্লিংক (লাল/সাদা)
+    // ==========================================
+    private fun startScreenBlink() {
+        val colorAnimator = ValueAnimator.ofArgb(0xFFFFFFFF.toInt(), 0xFFFF0000.toInt())
+        colorAnimator.duration = 300
+        colorAnimator.repeatCount = ValueAnimator.INFINITE
+        colorAnimator.repeatMode = ValueAnimator.REVERSE
+        
+        colorAnimator.addUpdateListener { animation ->
+            mainLayout.setBackgroundColor(animation.animatedValue as Int)
+        }
+        colorAnimator.start()
+    }
+
+    // ==========================================
+    // ২. ফেক গ্রিন লাইন (হ্যাকিং অ্যানিমেশন)
+    // ==========================================
+    private fun startFakeGreenLine() {
+        val animator = ObjectAnimator.ofFloat(fakeGreenLine, "translationY", -100f, 2000f)
+        animator.duration = 1500
+        animator.repeatCount = ObjectAnimator.INFINITE
+        animator.start()
+    }
+
+    // ==========================================
+    // ৩. সাইরেন এবং ভাইব্রেশন
     // ==========================================
     private fun startSirenAndVibration() {
         if (isAlarmPlaying) return
         isAlarmPlaying = true
 
-        // --- ভাইব্রেশন চালু ---
+        // ভাইব্রেশন
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val pattern = longArrayOf(0, 500, 500) // ০.৫ সেকেন্ড ভাইব, ০.৫ সেকেন্ড পজ
-                vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0)) // 0 মানে রিপিট
+                val pattern = longArrayOf(0, 500, 500)
+                vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
             } else {
                 @Suppress("DEPRECATION")
                 vibrator?.vibrate(longArrayOf(0, 500, 500), 0)
@@ -119,20 +171,17 @@ class MainActivity : AppCompatActivity() {
             e.printStackTrace()
         }
 
-        // --- সাইরেন সাউন্ড চালু (কোড থেকে সাউন্ড জেনারেট) ---
+        // সাইরেন সাউন্ড
         sirenThread = Thread {
             try {
                 val sampleRate = 44100
-                val durationInSeconds = 2
+                val durationInSeconds = 1
                 val numSamples = sampleRate * durationInSeconds
                 val sample = DoubleArray(numSamples)
 
-                // পাগল করা সাইরেন ফ্রিকোয়েন্সি তৈরি (300Hz থেকে 900Hz)
                 for (i in 0 until numSamples) {
                     val time = i.toDouble() / sampleRate
-                    // ফ্রিকোয়েন্সি পরিবর্তন
-                    val freq = 300.0 + (600.0 * Math.sin(2.0 * Math.PI * 2.0 * time))
-                    // সাইন ওয়েভ তৈরি
+                    val freq = 300.0 + (600.0 * Math.sin(2.0 * Math.PI * 4.0 * time))
                     sample[i] = Math.sin(2.0 * Math.PI * freq * time)
                 }
 
@@ -171,12 +220,9 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
 
-                // ভলিউম সর্বোচ্চ সেট করা
                 audioTrack.setStereoVolume(1.0f, 1.0f)
-
                 audioTrack.play()
 
-                // যতক্ষণ না অ্যাপ বন্ধ হচ্ছে বা আনলক হচ্ছে, ততক্ষণ লুপ হবে
                 while (isAlarmPlaying) {
                     audioTrack.write(generatedSnd, 0, generatedSnd.size)
                 }
@@ -191,9 +237,6 @@ class MainActivity : AppCompatActivity() {
         sirenThread?.start()
     }
 
-    // ==========================================
-    // ২. সাইরেন ও ভাইব্রেশন বন্ধ করার ফাংশন
-    // ==========================================
     private fun stopSirenAndVibration() {
         isAlarmPlaying = false
         sirenThread?.interrupt()
@@ -201,23 +244,24 @@ class MainActivity : AppCompatActivity() {
         vibrator?.cancel()
     }
 
+    private fun stopAnimations() {
+        // এখানে অ্যানিমেশন বন্ধ করার জন্য কোড
+        mainLayout.setBackgroundColor(0xFFFFFFFF.toInt())
+        fakeGreenLine.visibility = View.GONE
+    }
+
     private fun showUnlockedScreen() {
         setContentView(R.layout.activity_unlocked)
     }
 
-    // ==========================================
-    // ৩. হোম বা রিসেন্ট বাটন চেপে বের হওয়ার চেষ্টা করলে
-    // ==========================================
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        // ইউজার হোম বা রিসেন্ট বাটনে চাপ দিলে সাথে সাথে আবার অ্যাপটি ওপেন হবে
         if (isAlarmPlaying) {
             val intent = intent
             startActivity(intent)
         }
     }
 
-    // ফিজিক্যাল ব্যাক বাটন ব্লক করা (নেভিগেশন বার না থাকলেও কাজ করবে)
     override fun onBackPressed() {
         // কিছুই হবে না
     }
