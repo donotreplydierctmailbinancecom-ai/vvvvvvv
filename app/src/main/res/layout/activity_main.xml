@@ -3,42 +3,89 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:gravity="center"
     android:background="@color/white"
-    android:padding="32dp">
+    android:gravity="center">
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="DEVICE LOCKED"
-        android:textColor="@color/black"
-        android:textSize="32sp"
-        android:textStyle="bold"
-        android:layout_marginBottom="40dp"/>
-
-    <EditText
-        android:id="@+id/passwordInput"
+    <!-- উপরের অংশ: লক টেক্সট এবং পাসওয়ার্ড ইনপুট -->
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="60dp"
-        android:hint="Enter Password"
-        android:textColor="@color/black"
-        android:textColorHint="@color/dark_gray"
-        android:background="#E0E0E0"
-        android:padding="16dp"
-        android:inputType="numberPassword"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
         android:gravity="center"
-        android:textSize="24sp"
-        android:maxLength="8"
-        android:layout_marginBottom="32dp"/>
+        android:padding="32dp">
 
-    <Button
-        android:id="@+id/unlockButton"
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="DEVICE LOCKED"
+            android:textColor="@color/black"
+            android:textSize="32sp"
+            android:textStyle="bold"
+            android:layout_marginBottom="32dp"/>
+
+        <!-- এখানে টেক্সট দেখাবে, কিন্তু কিবোর্ড আসবে না -->
+        <TextView
+            android:id="@+id/passwordDisplay"
+            android:layout_width="match_parent"
+            android:layout_height="60dp"
+            android:text=""
+            android:textColor="@color/black"
+            android:textSize="28sp"
+            android:textStyle="bold"
+            android:gravity="center"
+            android:background="#E0E0E0"
+            android:layout_marginBottom="16dp"/>
+
+    </LinearLayout>
+
+    <!-- নিচের অংশ: কাস্টম নিউমেরিক প্যাড -->
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="60dp"
-        android:text="UNLOCK"
-        android:textSize="20sp"
-        android:textStyle="bold"
-        android:backgroundTint="@color/black"
-        android:textColor="@color/white"/>
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="#F0F0F0"
+        android:padding="16dp">
 
+        <!-- 1, 2, 3 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="70dp"
+            android:orientation="horizontal">
+            <Button android:id="@+id/btn1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="1" android:textSize="24sp" android:backgroundTint="@color/white" android:textColor="@color/black" android:layout_margin="4dp"/>
+            <Button android:id="@+id/btn2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="2" android:textSize="24sp" android:backgroundTint="@color/white" android:textColor="@color/black" android:layout_margin="4dp"/>
+            <Button android:id="@+id/btn3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="3" android:textSize="24sp" android:backgroundTint="@color/white" android:textColor="@color/black" android:layout_margin="4dp"/>
+        </LinearLayout>
+
+        <!-- 4, 5, 6 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="70dp"
+            android:orientation="horizontal">
+            <Button android:id="@+id/btn4" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="4" android:textSize="24sp" android:backgroundTint="@color/white" android:textColor="@color/black" android:layout_margin="4dp"/>
+            <Button android:id="@+id/btn5" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="5" android:textSize="24sp" android:backgroundTint="@color/white" android:textColor="@color/black" android:layout_margin="4dp"/>
+            <Button android:id="@+id/btn6" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="6" android:textSize="24sp" android:backgroundTint="@color/white" android:textColor="@color/black" android:layout_margin="4dp"/>
+        </LinearLayout>
+
+        <!-- 7, 8, 9 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="70dp"
+            android:orientation="horizontal">
+            <Button android:id="@+id/btn7" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="7" android:textSize="24sp" android:backgroundTint="@color/white" android:textColor="@color/black" android:layout_margin="4dp"/>
+            <Button android:id="@+id/btn8" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="8" android:textSize="24sp" android:backgroundTint="@color/white" android:textColor="@color/black" android:layout_margin="4dp"/>
+            <Button android:id="@+id/btn9" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="9" android:textSize="24sp" android:backgroundTint="@color/white" android:textColor="@color/black" android:layout_margin="4dp"/>
+        </LinearLayout>
+
+        <!-- Clear, 0, Unlock -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="70dp"
+            android:orientation="horizontal">
+            <Button android:id="@+id/btnClear" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="C" android:textSize="24sp" android:textStyle="bold" android:backgroundTint="#FF5252" android:textColor="@color/white" android:layout_margin="4dp"/>
+            <Button android:id="@+id/btn0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="0" android:textSize="24sp" android:backgroundTint="@color/white" android:textColor="@color/black" android:layout_margin="4dp"/>
+            <Button android:id="@+id/btnUnlock" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:text="✓" android:textSize="24sp" android:textStyle="bold" android:backgroundTint="#4CAF50" android:textColor="@color/white" android:layout_margin="4dp"/>
+        </LinearLayout>
+
+    </LinearLayout>
 </LinearLayout>
