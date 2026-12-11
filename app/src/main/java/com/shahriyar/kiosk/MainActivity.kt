@@ -1,10 +1,8 @@
 package com.shahriyar.kiosk
 
 import android.media.AudioManager
-import android.media.ToneGenerator
+import android.media.MediaPlayer
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.TextView
@@ -19,7 +17,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var passwordDisplay: TextView
     private var enteredPassword = StringBuilder()
     private val correctPassword = "1234" // টেস্ট পাসওয়ার্ড
-    private var toneGenerator: ToneGenerator? = null
+    
+    // অ্যালার্ম সাউন্ডের জন্য MediaPlayer
+    private var alarmPlayer: MediaPlayer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,7 +42,16 @@ class MainActivity : AppCompatActivity() {
 
         passwordDisplay = findViewById(R.id.passwordDisplay)
         
+        // ৪. সর্বোচ্চ ভলিউম সেট করা
+        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+        audioManager.setStreamVolume(
+            AudioManager.STREAM_MUSIC,
+            audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+            0
+        )
+
         setupKeypad()
+        startAlarmLoop() // অ্যাপ ওপেন হওয়ার সাথে সাথে সাইরেন বাজানো শুরু
     }
 
     private fun setupKeypad() {
@@ -69,12 +78,12 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btnUnlock).setOnClickListener {
             if (enteredPassword.toString() == correctPassword) {
-                // সঠিক পাসওয়ার্ড: আনলক স্ক্রিনে যাও
-                stopBeep()
+                // সঠিক পাসওয়ার্ড: অ্যালার্ম বন্ধ করে আনলক স্ক্রিনে যাও
+                stopAlarm()
+                Toast.makeText(this, "Unlocked!", Toast.LENGTH_SHORT).show()
                 showUnlockedScreen()
             } else {
-                // ভুল পাসওয়ার্ড: বিপ সাউন্ড বাজাও এবং ইনপুট খালি করো
-                playErrorBeep()
+                // ভুল পাসওয়ার্ড: শুধু টোস্ট দেখাও, অ্যালার্ম তো এমনিতেই বাজছে
                 Toast.makeText(this, "Wrong Password!", Toast.LENGTH_SHORT).show()
                 enteredPassword.clear()
                 updateDisplay()
@@ -83,41 +92,58 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateDisplay() {
-        // পাসওয়ার্ডের পরিবর্তে স্টার (*) দেখানো, অথবা আপনি ডট দেখাতে পারেন
         passwordDisplay.text = enteredPassword.toString().replace(Regex("."), "* ")
     }
 
-    private fun playErrorBeep() {
+    // ==========================================
+    // একটানা বিপ সাউন্ড (সাইরেন) বাজানোর ফাংশন
+    // ==========================================
+    private fun startAlarmLoop() {
         try {
-            val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-            audioManager.setStreamVolume(
-                AudioManager.STREAM_MUSIC,
-                audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
-                0
-            )
+            if (alarmPlayer == null) {
+                // MediaPlayer তৈরি করা এবং একটি টোন প্লে করা
+                alarmPlayer = MediaPlayer().apply {
+                    setAudioStreamType(AudioManager.STREAM_MUSIC)
+                    // এখানে একটি সিস্টেমের ডিফল্ট টোন ব্যবহার করা হচ্ছে
+                    val toneUri = android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI
+                    setDataSource(this@MainActivity, toneUri)
+                    isLooping = true // বারবার বাজবে
+                    setVolume(1.0f, 1.0f) // সর্বোচ্চ ভলিউম
+                    prepare()
+                    start()
+                }
+            } else {
+                alarmPlayer?.start()
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            // যদি কোনো কারণে অ্যালার্ম সাউন্ড না পাওয়া যায়, তবে টোন বাজাবে
+            fallbackTone()
+        }
+    }
 
-            toneGenerator?.stopTone()
-            toneGenerator?.release()
-            
-            toneGenerator = ToneGenerator(AudioManager.STREAM_MUSIC, 100)
-            // একটি খাটো বিপ সাউন্ড (৫০০ মিলিসেকেন্ড)
-            toneGenerator?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 500)
-
-            // ৫০০ মিলিসেকেন্ড পর সাউন্ড বন্ধ করার জন্য
-            Handler(Looper.getMainLooper()).postDelayed({
-                stopBeep()
-            }, 500)
-
+    private fun fallbackTone() {
+        try {
+            // বিকল্প উপায়: যদি সিস্টেম অ্যালার্ম না থাকে, এটি ব্যবহার হবে
+            val toneGen = android.media.ToneGenerator(AudioManager.STREAM_MUSIC, 100)
+            toneGen.startTone(android.media.ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 60000)
         } catch (e: Exception) {
             e.printStackTrace()
         }
     }
 
-    private fun stopBeep() {
+    // ==========================================
+    // সাইরেন বন্ধ করার ফাংশন
+    // ==========================================
+    private fun stopAlarm() {
         try {
-            toneGenerator?.stopTone()
-            toneGenerator?.release()
-            toneGenerator = null
+            alarmPlayer?.let {
+                if (it.isPlaying) {
+                    it.stop()
+                }
+                it.release()
+            }
+            alarmPlayer = null
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -125,12 +151,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun showUnlockedScreen() {
         setContentView(R.layout.activity_unlocked)
-        // এখানে ভবিষ্যতে মূল অ্যাপের কাজ যোগ হবে
     }
 
     override fun onPause() {
         super.onPause()
-        stopBeep() // অ্যাপ মিনিমাইজ হলে বিপ বন্ধ হবে
+        stopAlarm() // অ্যাপ মিনিমাইজ বা ব্যাকগ্রাউন্ডে গেলে সাউন্ড বন্ধ হবে
+    }
+    
+    override fun onDestroy() {
+        super.onDestroy()
+        stopAlarm()
     }
 
     override fun onBackPressed() {
