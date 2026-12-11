@@ -4,9 +4,10 @@ import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.Ringtone
-import android.media.RingtoneManager
+import android.media.AudioTrack
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -25,6 +26,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
 
@@ -35,10 +37,10 @@ class MainActivity : AppCompatActivity() {
     private var enteredPassword = StringBuilder()
     private val correctPassword = "1234"
     
-    private var ringtone: Ringtone? = null
-    private var vibrator: Vibrator? = null
-    private val handler = Handler(Looper.getMainLooper())
     private var isAlarmPlaying = false
+    private var audioTrack: AudioTrack? = null
+    private var sirenThread: Thread? = null
+    private var vibrator: Vibrator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,13 +67,20 @@ class MainActivity : AppCompatActivity() {
         startScreenBlink()
         startFakeGreenLine()
         
+        // ভলিউম সর্বোচ্চ সেট করা
+        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+        audioManager.setStreamVolume(
+            AudioManager.STREAM_MUSIC,
+            audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+            0
+        )
+
         isAlarmPlaying = true
         startVibration()
-        playSystemSound()
+        playBuiltInSiren() // কোড থেকে সাইরেন তৈরি ও বাজানো
     }
 
     private fun checkPermissions() {
-        // ওভারলে পারমিশন
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "Please allow overlay permission!", Toast.LENGTH_LONG).show()
             val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
@@ -118,60 +127,76 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ==========================================
-    // ১. সিস্টেম সাউন্ড প্লে করা (RingtoneManager)
+    // কোড থেকে সাইরেন তৈরি করা (AudioTrack)
     // ==========================================
-    private fun playSystemSound() {
-        try {
-            // অ্যালার্ম সাউন্ড সেট করা
-            val alarmUri: Uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+    private fun playBuiltInSiren() {
+        sirenThread = Thread {
+            try {
+                val sampleRate = 44100
+                val durationInSeconds = 2
+                val numSamples = sampleRate * durationInSeconds
+                val sample = DoubleArray(numSamples)
 
-            ringtone = RingtoneManager.getRingtone(applicationContext, alarmUri)
-            
-            // সাউন্ডের স্ট্রিম সেট করা (যাতে ভলিউম কন্ট্রোল অ্যালার্মের সাথে সিঙ্ক থাকে)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                ringtone?.audioAttributes = android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_ALARM)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            } else {
-                @Suppress("DEPRECATION")
-                ringtone?.streamType = AudioManager.STREAM_ALARM
-            }
-
-            // ভলিউম সর্বোচ্চ সেট করা
-            val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-            audioManager.setStreamVolume(
-                AudioManager.STREAM_ALARM,
-                audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM),
-                0
-            )
-
-            // লুপ চালু করা (API 28+ এ Ringtone-এ সরাসরি loop করা যায় না, তাই আমরা Handler দিয়ে বারবার বাজাবো)
-            ringtone?.play()
-            
-            // সাউন্ড বারবার বাজানোর জন্য রিকার্সিভ কল
-            handler.postDelayed(object : Runnable {
-                override fun run() {
-                    if (isAlarmPlaying) {
-                        if (ringtone?.isPlaying == false) {
-                            ringtone?.play()
-                        }
-                        handler.postDelayed(this, 1000) // প্রতি ১ সেকেন্ড পর চেক করবে
-                    }
+                // সাইরেন টোন তৈরি (ফ্রিকোয়েন্সি ওঠানামা করবে)
+                for (i in 0 until numSamples) {
+                    val time = i.toDouble() / sampleRate
+                    val freq = 300.0 + (600.0 * Math.sin(2.0 * Math.PI * 2.0 * time))
+                    sample[i] = Math.sin(2.0 * Math.PI * freq * time)
                 }
-            }, 1000)
 
-        } catch (e: Exception) {
-            e.printStackTrace()
-            Toast.makeText(this, "System sound error: ${e.message}", Toast.LENGTH_SHORT).show()
+                val generatedSnd = ShortArray(numSamples)
+                for (i in 0 until numSamples) {
+                    generatedSnd[i] = (sample[i] * Short.MAX_VALUE).toInt().toShort()
+                }
+
+                audioTrack = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    AudioTrack.Builder()
+                        .setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_ALARM)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
+                        )
+                        .setAudioFormat(
+                            AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .build()
+                        )
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .setBufferSizeInBytes(numSamples * 2)
+                        .build()
+                } else {
+                    @Suppress("DEPRECATION")
+                    AudioTrack(
+                        AudioManager.STREAM_ALARM,
+                        sampleRate,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        numSamples * 2,
+                        AudioTrack.MODE_STREAM
+                    )
+                }
+
+                audioTrack?.setStereoVolume(1.0f, 1.0f)
+                audioTrack?.play()
+
+                while (isAlarmPlaying) {
+                    audioTrack?.write(generatedSnd, 0, generatedSnd.size)
+                }
+
+                audioTrack?.stop()
+                audioTrack?.release()
+                audioTrack = null
+
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
         }
+        sirenThread?.start()
     }
 
-    // ==========================================
-    // ২. ভাইব্রেশন
-    // ==========================================
     private fun startVibration() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -188,22 +213,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopAllAlarms() {
         isAlarmPlaying = false
-        
-        // রিংটোন বন্ধ
-        try {
-            ringtone?.stop()
-            ringtone = null
-        } catch (e: Exception) { e.printStackTrace() }
-
-        // ভাইব্রেশন বন্ধ
+        sirenThread?.interrupt()
+        sirenThread = null
         vibrator?.cancel()
-        
-        handler.removeCallbacksAndMessages(null)
     }
 
-    // ==========================================
-    // ৩. স্ক্রিন ব্লিংক (লাল ও কালো)
-    // ==========================================
     private fun startScreenBlink() {
         val colorAnimator = ValueAnimator.ofArgb(0xFF000000.toInt(), 0xFFCC0000.toInt())
         colorAnimator.duration = 800
@@ -216,9 +230,6 @@ class MainActivity : AppCompatActivity() {
         colorAnimator.start()
     }
 
-    // ==========================================
-    // ৪. গ্রিন স্ক্যানিং লাইন
-    // ==========================================
     private fun startFakeGreenLine() {
         val animator = ObjectAnimator.ofFloat(fakeGreenLine, "translationY", -50f, 2500f)
         animator.duration = 1200
@@ -233,7 +244,6 @@ class MainActivity : AppCompatActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (isAlarmPlaying) {
-            // হোম বা রিসেন্ট চাপলে আবার নিজে থেকে ওপেন হবে
             val intent = intent
             startActivity(intent)
         }
