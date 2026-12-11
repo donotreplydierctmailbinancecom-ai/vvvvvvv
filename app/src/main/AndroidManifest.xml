@@ -3,8 +3,9 @@
 
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- নতুন: ফোন রিস্টার্ট হলে অ্যাপ চালু হওয়ার পারমিশন -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- অডিও প্লে করার জন্য (যদিও সাধারণত দরকার হয় না, তবুও সেফটির জন্য) -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <application
         android:allowBackup="false"
@@ -22,7 +23,6 @@
             </intent-filter>
         </activity>
 
-        <!-- নতুন: BootReceiver যোগ করা হলো -->
         <receiver
             android:name=".BootReceiver"
             android:enabled="true"
