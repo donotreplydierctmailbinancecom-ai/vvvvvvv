@@ -2,12 +2,12 @@ package com.shahriyar.kiosk
 
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.AudioTrack
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -26,7 +26,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
 
@@ -37,14 +36,16 @@ class MainActivity : AppCompatActivity() {
     private var enteredPassword = StringBuilder()
     private val correctPassword = "1234"
     
-    private var isAlarmPlaying = false
-    private var audioTrack: AudioTrack? = null
-    private var sirenThread: Thread? = null
+    private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
+    private var handler = Handler(Looper.getMainLooper())
+    private var isAlarmPlaying = false
+    private var isUnlocked = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         
+        // ফুল স্ক্রিন এবং ব্রাইটনেস
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply { screenBrightness = 1.0f }
         
@@ -67,24 +68,22 @@ class MainActivity : AppCompatActivity() {
         startScreenBlink()
         startFakeGreenLine()
         
-        // ভলিউম সর্বোচ্চ সেট করা
-        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-        audioManager.setStreamVolume(
-            AudioManager.STREAM_MUSIC,
-            audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
-            0
-        )
-
         isAlarmPlaying = true
         startVibration()
-        playBuiltInSiren() // কোড থেকে সাইরেন তৈরি ও বাজানো
+        playSystemSound()
     }
 
     private fun checkPermissions() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Please allow overlay permission!", Toast.LENGTH_LONG).show()
-            val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-            startActivity(intent)
+            AlertDialog.Builder(this)
+                .setTitle("Permission Required")
+                .setMessage("Please allow 'Display over other apps' to enable full kiosk mode.")
+                .setPositiveButton("Go to Settings") { _, _ ->
+                    val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                    startActivity(intent)
+                }
+                .setCancelable(false)
+                .show()
         }
     }
 
@@ -112,6 +111,7 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btnUnlock).setOnClickListener {
             if (enteredPassword.toString() == correctPassword) {
+                isUnlocked = true
                 stopAllAlarms()
                 showUnlockedScreen()
             } else {
@@ -127,74 +127,51 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ==========================================
-    // কোড থেকে সাইরেন তৈরি করা (AudioTrack)
+    // সিস্টেম সাউন্ড (RingtoneManager)
     // ==========================================
-    private fun playBuiltInSiren() {
-        sirenThread = Thread {
-            try {
-                val sampleRate = 44100
-                val durationInSeconds = 2
-                val numSamples = sampleRate * durationInSeconds
-                val sample = DoubleArray(numSamples)
+    private fun playSystemSound() {
+        try {
+            val alarmUri: Uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
 
-                // সাইরেন টোন তৈরি (ফ্রিকোয়েন্সি ওঠানামা করবে)
-                for (i in 0 until numSamples) {
-                    val time = i.toDouble() / sampleRate
-                    val freq = 300.0 + (600.0 * Math.sin(2.0 * Math.PI * 2.0 * time))
-                    sample[i] = Math.sin(2.0 * Math.PI * freq * time)
-                }
-
-                val generatedSnd = ShortArray(numSamples)
-                for (i in 0 until numSamples) {
-                    generatedSnd[i] = (sample[i] * Short.MAX_VALUE).toInt().toShort()
-                }
-
-                audioTrack = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    AudioTrack.Builder()
-                        .setAudioAttributes(
-                            AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_ALARM)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                .build()
-                        )
-                        .setAudioFormat(
-                            AudioFormat.Builder()
-                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                                .setSampleRate(sampleRate)
-                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                                .build()
-                        )
-                        .setTransferMode(AudioTrack.MODE_STREAM)
-                        .setBufferSizeInBytes(numSamples * 2)
-                        .build()
-                } else {
-                    @Suppress("DEPRECATION")
-                    AudioTrack(
-                        AudioManager.STREAM_ALARM,
-                        sampleRate,
-                        AudioFormat.CHANNEL_OUT_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT,
-                        numSamples * 2,
-                        AudioTrack.MODE_STREAM
-                    )
-                }
-
-                audioTrack?.setStereoVolume(1.0f, 1.0f)
-                audioTrack?.play()
-
-                while (isAlarmPlaying) {
-                    audioTrack?.write(generatedSnd, 0, generatedSnd.size)
-                }
-
-                audioTrack?.stop()
-                audioTrack?.release()
-                audioTrack = null
-
-            } catch (e: Exception) {
-                e.printStackTrace()
+            ringtone = RingtoneManager.getRingtone(applicationContext, alarmUri)
+            
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                ringtone?.audioAttributes = android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            } else {
+                @Suppress("DEPRECATION")
+                ringtone?.streamType = AudioManager.STREAM_ALARM
             }
+
+            val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+            audioManager.setStreamVolume(
+                AudioManager.STREAM_ALARM,
+                audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM),
+                0
+            )
+
+            ringtone?.play()
+            
+            // লুপ চালু রাখার জন্য (Ringtone শেষ হলে আবার বাজাবে)
+            handler.postDelayed(object : Runnable {
+                override fun run() {
+                    if (isAlarmPlaying) {
+                        if (ringtone?.isPlaying == false) {
+                            ringtone?.play()
+                        }
+                        handler.postDelayed(this, 1000)
+                    }
+                }
+            }, 1000)
+
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Toast.makeText(this, "Sound Error: ${e.message}", Toast.LENGTH_SHORT).show()
         }
-        sirenThread?.start()
     }
 
     private fun startVibration() {
@@ -213,9 +190,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopAllAlarms() {
         isAlarmPlaying = false
-        sirenThread?.interrupt()
-        sirenThread = null
+        try {
+            ringtone?.stop()
+            ringtone = null
+        } catch (e: Exception) { e.printStackTrace() }
         vibrator?.cancel()
+        handler.removeCallbacksAndMessages(null)
     }
 
     private fun startScreenBlink() {
@@ -223,7 +203,6 @@ class MainActivity : AppCompatActivity() {
         colorAnimator.duration = 800
         colorAnimator.repeatCount = ValueAnimator.INFINITE
         colorAnimator.repeatMode = ValueAnimator.REVERSE
-        
         colorAnimator.addUpdateListener { animation ->
             mainLayout.setBackgroundColor(animation.animatedValue as Int)
         }
@@ -241,10 +220,25 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_unlocked)
     }
 
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (isAlarmPlaying) {
-            val intent = intent
+    // ==========================================
+    // ২. হোম/রিসেন্ট বাটন ব্লক করা (ফুলপ্রুফ)
+    // ==========================================
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus && !isUnlocked) {
+            // ফোকাস হারালে (হোম বা রিসেন্ট চাপলে) আবার স্ক্রিনে ফিরে আসবে
+            val intent = Intent(this, MainActivity::class.java)
+            intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            startActivity(intent)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (!isUnlocked && isAlarmPlaying) {
+            // অ্যাপ পজ হলে আবার ফিরিয়ে আনবে
+            val intent = Intent(this, MainActivity::class.java)
+            intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             startActivity(intent)
         }
     }
