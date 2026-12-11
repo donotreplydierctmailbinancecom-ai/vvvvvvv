@@ -5,7 +5,8 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
-import android.media.MediaPlayer
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -34,7 +35,7 @@ class MainActivity : AppCompatActivity() {
     private var enteredPassword = StringBuilder()
     private val correctPassword = "1234"
     
-    private var mediaPlayer: MediaPlayer? = null
+    private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
     private val handler = Handler(Looper.getMainLooper())
     private var isAlarmPlaying = false
@@ -61,17 +62,16 @@ class MainActivity : AppCompatActivity() {
         checkPermissions()
         setupKeypad()
         
-        // অ্যানিমেশন শুরু
         startScreenBlink()
         startFakeGreenLine()
         
-        // সাউন্ড ও ভাইব্রেশন শুরু
         isAlarmPlaying = true
         startVibration()
-        playSiren()
+        playSystemSound()
     }
 
     private fun checkPermissions() {
+        // ওভারলে পারমিশন
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "Please allow overlay permission!", Toast.LENGTH_LONG).show()
             val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
@@ -118,34 +118,65 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ==========================================
-    // ১. সাইরেন সাউন্ড (MediaPlayer + Loop)
+    // ১. সিস্টেম সাউন্ড প্লে করা (RingtoneManager)
     // ==========================================
-    private fun playSiren() {
+    private fun playSystemSound() {
         try {
-            // ফোনের ডিফল্ট অ্যালার্ম সাউন্ড নেওয়া হচ্ছে
-            val alarmUri = Settings.System.DEFAULT_ALARM_ALERT_URI
-            mediaPlayer = MediaPlayer().apply {
-                setDataSource(this@MainActivity, alarmUri)
-                setAudioStreamType(AudioManager.STREAM_ALARM)
-                isLooping = true // বারবার বাজবে
-                setVolume(1.0f, 1.0f)
-                prepare()
-                start()
+            // অ্যালার্ম সাউন্ড সেট করা
+            val alarmUri: Uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+
+            ringtone = RingtoneManager.getRingtone(applicationContext, alarmUri)
+            
+            // সাউন্ডের স্ট্রিম সেট করা (যাতে ভলিউম কন্ট্রোল অ্যালার্মের সাথে সিঙ্ক থাকে)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                ringtone?.audioAttributes = android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            } else {
+                @Suppress("DEPRECATION")
+                ringtone?.streamType = AudioManager.STREAM_ALARM
             }
+
+            // ভলিউম সর্বোচ্চ সেট করা
+            val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+            audioManager.setStreamVolume(
+                AudioManager.STREAM_ALARM,
+                audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM),
+                0
+            )
+
+            // লুপ চালু করা (API 28+ এ Ringtone-এ সরাসরি loop করা যায় না, তাই আমরা Handler দিয়ে বারবার বাজাবো)
+            ringtone?.play()
+            
+            // সাউন্ড বারবার বাজানোর জন্য রিকার্সিভ কল
+            handler.postDelayed(object : Runnable {
+                override fun run() {
+                    if (isAlarmPlaying) {
+                        if (ringtone?.isPlaying == false) {
+                            ringtone?.play()
+                        }
+                        handler.postDelayed(this, 1000) // প্রতি ১ সেকেন্ড পর চেক করবে
+                    }
+                }
+            }, 1000)
+
         } catch (e: Exception) {
             e.printStackTrace()
-            Toast.makeText(this, "Sound Error: ${e.message}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "System sound error: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
     // ==========================================
-    // ২. নন-স্টপ ভাইব্রেশন
+    // ২. ভাইব্রেশন
     // ==========================================
     private fun startVibration() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val pattern = longArrayOf(0, 1000, 1000) // ১ সেকেন্ড ভাইব, ১ সেকেন্ড পজ
-                vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0)) // 0 মানে রিপিট
+                val pattern = longArrayOf(0, 1000, 1000)
+                vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
             } else {
                 @Suppress("DEPRECATION")
                 vibrator?.vibrate(longArrayOf(0, 1000, 1000), 0)
@@ -158,27 +189,23 @@ class MainActivity : AppCompatActivity() {
     private fun stopAllAlarms() {
         isAlarmPlaying = false
         
-        // সাউন্ড বন্ধ
+        // রিংটোন বন্ধ
         try {
-            mediaPlayer?.let {
-                if (it.isPlaying) it.stop()
-                it.release()
-            }
-            mediaPlayer = null
+            ringtone?.stop()
+            ringtone = null
         } catch (e: Exception) { e.printStackTrace() }
 
         // ভাইব্রেশন বন্ধ
         vibrator?.cancel()
         
-        // অ্যানিমেশন বন্ধ (ঐচ্ছিক, আনলক হলে বন্ধ হবে)
         handler.removeCallbacksAndMessages(null)
     }
 
     // ==========================================
-    // ৩. স্ক্রিন ব্লিংক (সাদা থেকে গাঢ় লাল)
+    // ৩. স্ক্রিন ব্লিংক (লাল ও কালো)
     // ==========================================
     private fun startScreenBlink() {
-        val colorAnimator = ValueAnimator.ofArgb(0xFFFFFFFF.toInt(), 0xFFCC0000.toInt())
+        val colorAnimator = ValueAnimator.ofArgb(0xFF000000.toInt(), 0xFFCC0000.toInt())
         colorAnimator.duration = 800
         colorAnimator.repeatCount = ValueAnimator.INFINITE
         colorAnimator.repeatMode = ValueAnimator.REVERSE
@@ -190,7 +217,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ==========================================
-    // ৪. ফেক গ্রিন স্ক্যানিং লাইন
+    // ৪. গ্রিন স্ক্যানিং লাইন
     // ==========================================
     private fun startFakeGreenLine() {
         val animator = ObjectAnimator.ofFloat(fakeGreenLine, "translationY", -50f, 2500f)
@@ -213,7 +240,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onBackPressed() {
-        // ব্যাক বাটন ব্লকড
+        // ফিজিক্যাল ব্যাক বাটন ব্লকড
     }
 
     override fun onDestroy() {
