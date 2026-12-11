@@ -3,9 +3,11 @@ package com.shahriyar.kiosk
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.WindowManager
 import android.widget.Button
-import android.widget.EditText
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
@@ -14,10 +16,10 @@ import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var passwordInput: EditText
-    private lateinit var unlockButton: Button
-    private var toneGenerator: ToneGenerator? = null
+    private lateinit var passwordDisplay: TextView
+    private var enteredPassword = StringBuilder()
     private val correctPassword = "1234" // টেস্ট পাসওয়ার্ড
+    private var toneGenerator: ToneGenerator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -25,7 +27,7 @@ class MainActivity : AppCompatActivity() {
         // ১. স্ক্রিন সবসময় জাগিয়ে রাখা
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         
-        // ২. স্ক্রিনের ব্রাইটনেস সর্বোচ্চ (100%) করা
+        // ২. স্ক্রিনের ব্রাইটনেস সর্বোচ্চ (100%)
         window.attributes = window.attributes.apply {
             screenBrightness = 1.0f
         }
@@ -36,54 +38,76 @@ class MainActivity : AppCompatActivity() {
         controller.hide(WindowInsetsCompat.Type.systemBars())
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
 
-        // ৪. প্রথমে লক স্ক্রিন দেখানো
-        showLockScreen()
+        setContentView(R.layout.activity_main)
+
+        passwordDisplay = findViewById(R.id.passwordDisplay)
+        
+        setupKeypad()
     }
 
-    private fun showLockScreen() {
-        setContentView(R.layout.activity_main)
-        
-        passwordInput = findViewById(R.id.passwordInput)
-        unlockButton = findViewById(R.id.unlockButton)
-
-        // ৫. সর্বোচ্চ ভলিউম সেট করা
-        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-        audioManager.setStreamVolume(
-            AudioManager.STREAM_MUSIC,
-            audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
-            0
+    private fun setupKeypad() {
+        val buttons = listOf(
+            R.id.btn1 to "1", R.id.btn2 to "2", R.id.btn3 to "3",
+            R.id.btn4 to "4", R.id.btn5 to "5", R.id.btn6 to "6",
+            R.id.btn7 to "7", R.id.btn8 to "8", R.id.btn9 to "9",
+            R.id.btn0 to "0"
         )
 
-        // ৬. আনলক বাটনে ক্লিক করলে
-        unlockButton.setOnClickListener {
-            val enteredPassword = passwordInput.text.toString()
-            
-            if (enteredPassword == correctPassword) {
-                // সঠিক পাসওয়ার্ড: বিপ বন্ধ করে আনলক স্ক্রিন দেখাও
+        for ((id, digit) in buttons) {
+            findViewById<Button>(id).setOnClickListener {
+                if (enteredPassword.length < 8) {
+                    enteredPassword.append(digit)
+                    updateDisplay()
+                }
+            }
+        }
+
+        findViewById<Button>(R.id.btnClear).setOnClickListener {
+            enteredPassword.clear()
+            updateDisplay()
+        }
+
+        findViewById<Button>(R.id.btnUnlock).setOnClickListener {
+            if (enteredPassword.toString() == correctPassword) {
+                // সঠিক পাসওয়ার্ড: আনলক স্ক্রিনে যাও
                 stopBeep()
                 showUnlockedScreen()
             } else {
-                // ভুল পাসওয়ার্ড: বিপ বাজাও এবং ইনপুট খালি করো
+                // ভুল পাসওয়ার্ড: বিপ সাউন্ড বাজাও এবং ইনপুট খালি করো
                 playErrorBeep()
                 Toast.makeText(this, "Wrong Password!", Toast.LENGTH_SHORT).show()
-                passwordInput.setText("")
+                enteredPassword.clear()
+                updateDisplay()
             }
         }
     }
 
-    private fun showUnlockedScreen() {
-        setContentView(R.layout.activity_unlocked)
-        // এখানে ভবিষ্যতে মূল অ্যাপের কাজ যোগ হবে
+    private fun updateDisplay() {
+        // পাসওয়ার্ডের পরিবর্তে স্টার (*) দেখানো, অথবা আপনি ডট দেখাতে পারেন
+        passwordDisplay.text = enteredPassword.toString().replace(Regex("."), "* ")
     }
 
     private fun playErrorBeep() {
         try {
-            // ToneGenerator ব্যবহার করে উচ্চ ভলিউমে বিপ সাউন্ড
-            if (toneGenerator == null) {
-                toneGenerator = ToneGenerator(AudioManager.STREAM_MUSIC, 100)
-            }
-            // TONE_CDMA_ALERT_CALL_GUARD একটি জোরে ও বিরক্তিকর শব্দ করে
-            toneGenerator?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 1500)
+            val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+            audioManager.setStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+                0
+            )
+
+            toneGenerator?.stopTone()
+            toneGenerator?.release()
+            
+            toneGenerator = ToneGenerator(AudioManager.STREAM_MUSIC, 100)
+            // একটি খাটো বিপ সাউন্ড (৫০০ মিলিসেকেন্ড)
+            toneGenerator?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 500)
+
+            // ৫০০ মিলিসেকেন্ড পর সাউন্ড বন্ধ করার জন্য
+            Handler(Looper.getMainLooper()).postDelayed({
+                stopBeep()
+            }, 500)
+
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -99,9 +123,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showUnlockedScreen() {
+        setContentView(R.layout.activity_unlocked)
+        // এখানে ভবিষ্যতে মূল অ্যাপের কাজ যোগ হবে
+    }
+
     override fun onPause() {
         super.onPause()
-        // অ্যাপ মিনিমাইজ হওয়া বন্ধ করতে (ভবিষ্যতে Device Owner দিয়ে কঠোর হবে)
+        stopBeep() // অ্যাপ মিনিমাইজ হলে বিপ বন্ধ হবে
     }
 
     override fun onBackPressed() {
