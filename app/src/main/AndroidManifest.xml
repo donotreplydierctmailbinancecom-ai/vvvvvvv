@@ -1,14 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- ভাইব্রেশন পারমিশন -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- ওভারলে পারমিশন (ফেক গ্রিন লাইনের জন্য) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:allowBackup="false"
-        android:label="Kiosk"
+        android:label="System Security"
         android:theme="@style/Theme.AppCompat.NoActionBar">
 
         <activity
@@ -35,5 +33,4 @@
         </receiver>
 
     </application>
-
 </manifest>
