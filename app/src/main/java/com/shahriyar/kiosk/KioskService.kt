@@ -47,6 +47,6 @@ class KioskService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        return START_STICKY // কেউ মারলেও আবার চালু হবে
+        return START_STICKY
     }
 }
