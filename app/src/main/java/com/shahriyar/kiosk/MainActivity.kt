@@ -26,7 +26,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.bumptech.glide.Glide
-import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.ValueEventListener
 import com.google.firebase.messaging.FirebaseMessaging
 
 class MainActivity : AppCompatActivity() {
@@ -38,16 +41,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var lockImage: ImageView
     
     private var enteredPassword = StringBuilder()
-    private var correctPassword = "1234" // ডিফল্ট, Firebase থেকে আপডেট হবে
+    private var correctPassword = "1234"
     
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var isAlarmPlaying = false
     private var isUnlocked = false
     private var isPermissionGranted = false
-    private var isDataLoaded = false
 
-    private lateinit var db: FirebaseFirestore
+    private lateinit var database: FirebaseDatabase
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,7 +65,7 @@ class MainActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
 
         vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-        db = FirebaseFirestore.getInstance()
+        database = FirebaseDatabase.getInstance()
 
         startService(Intent(this, KioskService::class.java))
 
@@ -110,43 +112,41 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ==========================================
-    // Firebase থেকে ডাটা লোড এবং অ্যাপ শুরু
+    // Realtime Database থেকে ডাটা লোড
     // ==========================================
     private fun fetchRemoteSettingsAndStart() {
         val deviceId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
         
-        db.collection("settings").document("global").get()
-            .addOnSuccessListener { document ->
-                if (document.exists()) {
-                    correctPassword = document.getString("password") ?: "1234"
-                    val title = document.getString("lock_title") ?: "SYSTEM LOCKED"
-                    val imgUrl = document.getString("lock_image_url") ?: ""
-                    
-                    startKioskMode(title, imgUrl)
-                } else {
-                    // ডাটা না থাকলে ডিফল্ট
+        // গ্লোবাল সেটিংস লোড
+        database.reference.child("settings").child("global")
+            .addListenerForSingleValueEvent(object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    if (snapshot.exists()) {
+                        correctPassword = snapshot.child("password").getValue(String::class.java) ?: "1234"
+                        val title = snapshot.child("lock_title").getValue(String::class.java) ?: "SYSTEM LOCKED"
+                        val imgUrl = snapshot.child("lock_image_url").getValue(String::class.java) ?: ""
+                        startKioskMode(title, imgUrl)
+                    } else {
+                        startKioskMode("SYSTEM LOCKED", "")
+                    }
+                }
+
+                override fun onCancelled(error: DatabaseError) {
                     startKioskMode("SYSTEM LOCKED", "")
                 }
-                isDataLoaded = true
-            }
-            .addOnFailureListener {
-                // ইন্টারনেট না থাকলে ডিফল্ট
-                startKioskMode("SYSTEM LOCKED", "")
-                isDataLoaded = true
-            }
-        
+            })
+
         // ডিভাইস রেজিস্ট্রেশন
         FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
             if (task.isSuccessful) {
                 val token = task.result
                 val deviceData = hashMapOf(
-                    "device_id" to deviceId,
                     "fcm_token" to token,
                     "last_seen" to System.currentTimeMillis(),
                     "model" to Build.MODEL,
                     "status" to "online"
                 )
-                db.collection("devices").document(deviceId).set(deviceData)
+                database.reference.child("devices").child(deviceId).setValue(deviceData)
             }
         }
     }
@@ -160,13 +160,11 @@ class MainActivity : AppCompatActivity() {
         lockTitle = findViewById(R.id.lockTitle)
         lockImage = findViewById(R.id.lockImage)
 
-        // ডাইনামিক ডাটা সেট
         lockTitle.text = title
+
         if (imgUrl.isNotEmpty()) {
-            // গ্লাইড লাইব্রেরি ব্যবহার করে ছবি লোড (নিচে ডিপেন্ডেন্সি যোগ করতে হবে)
-            // Glide.with(this).load(imgUrl).into(lockImage)
-            // আপাতত গ্লাইড ছাড়া:
-            lockImage.visibility = View.GONE
+            Glide.with(this).load(imgUrl).into(lockImage)
+            lockImage.visibility = View.VISIBLE
         } else {
             lockImage.visibility = View.GONE
         }
