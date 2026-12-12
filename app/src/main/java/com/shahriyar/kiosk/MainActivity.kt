@@ -6,13 +6,10 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
-import android.media.Ringtone
-import android.media.RingtoneManager
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
@@ -36,9 +33,8 @@ class MainActivity : AppCompatActivity() {
     private var enteredPassword = StringBuilder()
     private val correctPassword = "1234"
     
-    private var ringtone: Ringtone? = null
+    private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
-    private var handler = Handler(Looper.getMainLooper())
     private var isAlarmPlaying = false
     private var isUnlocked = false
 
@@ -70,7 +66,7 @@ class MainActivity : AppCompatActivity() {
         
         isAlarmPlaying = true
         startVibration()
-        playSystemSound()
+        playUserAudio() // আপনার দেওয়া অডিও ফাইলটি বাজানো
     }
 
     private fun checkPermissions() {
@@ -127,50 +123,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ==========================================
-    // সিস্টেম সাউন্ড (RingtoneManager)
+    // আপনার অডিও ফাইলটি লুপে বাজানো (MediaPlayer)
     // ==========================================
-    private fun playSystemSound() {
+    private fun playUserAudio() {
         try {
-            val alarmUri: Uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-
-            ringtone = RingtoneManager.getRingtone(applicationContext, alarmUri)
-            
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                ringtone?.audioAttributes = android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_ALARM)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            } else {
-                @Suppress("DEPRECATION")
-                ringtone?.streamType = AudioManager.STREAM_ALARM
-            }
-
+            // সর্বোচ্চ ভলিউমে সেট করা
             val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
             audioManager.setStreamVolume(
-                AudioManager.STREAM_ALARM,
-                audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM),
+                AudioManager.STREAM_MUSIC,
+                audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
                 0
             )
 
-            ringtone?.play()
-            
-            // লুপ চালু রাখার জন্য (Ringtone শেষ হলে আবার বাজাবে)
-            handler.postDelayed(object : Runnable {
-                override fun run() {
-                    if (isAlarmPlaying) {
-                        if (ringtone?.isPlaying == false) {
-                            ringtone?.play()
-                        }
-                        handler.postDelayed(this, 1000)
-                    }
-                }
-            }, 1000)
+            // res/raw/siren.mp3 ফাইলটি লোড করা (আপনার ফাইলের নাম অনুযায়ী পরিবর্তন করবেন)
+            val mediaId = resources.getIdentifier("siren", "raw", packageName)
+            if (mediaId == 0) {
+                Toast.makeText(this, "Audio file not found! Check res/raw/siren.mp3", Toast.LENGTH_LONG).show()
+                return
+            }
+
+            mediaPlayer = MediaPlayer.create(this, mediaId)
+            mediaPlayer?.isLooping = true // একটানা বাজবে
+            mediaPlayer?.setVolume(1.0f, 1.0f) // ফুল ভলিউম
+            mediaPlayer?.start()
 
         } catch (e: Exception) {
             e.printStackTrace()
-            Toast.makeText(this, "Sound Error: ${e.message}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Error playing audio: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -191,11 +170,13 @@ class MainActivity : AppCompatActivity() {
     private fun stopAllAlarms() {
         isAlarmPlaying = false
         try {
-            ringtone?.stop()
-            ringtone = null
+            if (mediaPlayer?.isPlaying == true) {
+                mediaPlayer?.stop()
+            }
+            mediaPlayer?.release()
+            mediaPlayer = null
         } catch (e: Exception) { e.printStackTrace() }
         vibrator?.cancel()
-        handler.removeCallbacksAndMessages(null)
     }
 
     private fun startScreenBlink() {
@@ -220,13 +201,10 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_unlocked)
     }
 
-    // ==========================================
-    // ২. হোম/রিসেন্ট বাটন ব্লক করা (ফুলপ্রুফ)
-    // ==========================================
+    // হোম বা রিসেন্ট চেপে বের হওয়া ব্লক করা
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus && !isUnlocked) {
-            // ফোকাস হারালে (হোম বা রিসেন্ট চাপলে) আবার স্ক্রিনে ফিরে আসবে
             val intent = Intent(this, MainActivity::class.java)
             intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             startActivity(intent)
@@ -236,7 +214,6 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         if (!isUnlocked && isAlarmPlaying) {
-            // অ্যাপ পজ হলে আবার ফিরিয়ে আনবে
             val intent = Intent(this, MainActivity::class.java)
             intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             startActivity(intent)
