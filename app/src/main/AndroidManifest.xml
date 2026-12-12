@@ -32,9 +32,13 @@
         <receiver
             android:name=".BootReceiver"
             android:enabled="true"
-            android:exported="true">
+            android:exported="true"
+            android:directBootAware="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
             </intent-filter>
         </receiver>
 
@@ -50,7 +54,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- ব্যাটারি অপটিমাইজেশন বাইপাস সার্ভিস (নতুন) -->
         <service
             android:name=".KioskService"
             android:enabled="true"
