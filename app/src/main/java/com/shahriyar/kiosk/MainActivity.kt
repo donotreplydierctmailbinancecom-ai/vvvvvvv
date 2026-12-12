@@ -45,11 +45,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         
-        // স্ক্রিন অন রাখা এবং ফুল ব্রাইটনেস
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply { screenBrightness = 1.0f }
         
-        // ইমারসিভ স্টিকি মোড (UI কখনো আসবে না)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.hide(WindowInsetsCompat.Type.systemBars())
@@ -59,7 +57,7 @@ class MainActivity : AppCompatActivity() {
 
         vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
 
-        // ব্যাকগ্রাউন্ড সার্ভিস চালু
+        // সার্ভিস চালু
         startService(Intent(this, KioskService::class.java))
 
         if (hasRequiredPermissions()) {
@@ -119,8 +117,6 @@ class MainActivity : AppCompatActivity() {
         startVibration()
         playUserAudio()
         lockVolumeButtons()
-        
-        // Lock Task Mode চালু (Device Owner থাকলে কাজ করবে)
         enableLockTaskMode()
     }
 
@@ -235,7 +231,6 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_unlocked)
     }
 
-    // ভলিউম বাটন ব্লক
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || 
             keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || 
@@ -245,23 +240,17 @@ class MainActivity : AppCompatActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    private fun lockVolumeButtons() {
-        // উপরের onKeyDown দিয়ে হ্যান্ডেল হয়েছে
-    }
+    private fun lockVolumeButtons() {}
 
-    // Lock Task Mode (Device Owner হলে কাজ করবে)
     private fun enableLockTaskMode() {
         try {
             val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
             val adminName = ComponentName(this, KioskAdminReceiver::class.java)
             
             if (dpm.isDeviceOwnerApp(packageName)) {
-                // Allow lock task package
                 dpm.setLockTaskPackages(adminName, arrayOf(packageName))
-                // Start lock task mode
                 startLockTask()
             } else {
-                // Normal mode - just start lock task (limited)
                 startLockTask()
             }
         } catch (e: Exception) {
@@ -277,7 +266,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // হোম/রিসেন্ট ব্লক
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (isPermissionGranted && !hasFocus && !isUnlocked) {
@@ -303,9 +291,7 @@ class MainActivity : AppCompatActivity() {
         return !powerManager.isInteractive
     }
 
-    override fun onBackPressed() {
-        // ব্লকড
-    }
+    override fun onBackPressed() {}
 
     override fun onDestroy() {
         super.onDestroy()
