@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "247108304783",
+    "firebase_url": "https://seeu-de069-default-rtdb.firebaseio.com",
+    "project_id": "seeu-de069",
+    "storage_bucket": "seeu-de069.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:247108304783:android:db38117111bfaf966a15fa",
+        "android_client_info": {
+          "package_name": "com.kiosk.control"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBUWqsqcu1-MdF6XL-L5iARfNKAWv0v0QE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
