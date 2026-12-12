@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Kiosk</string>
+    <string name="app_name">System Security</string>
+    <string name="device_admin_label">System Security Administrator</string>
+    <string name="device_admin_description">This app is required to protect this device.</string>
 </resources>
