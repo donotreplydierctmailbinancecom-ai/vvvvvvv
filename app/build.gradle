@@ -1,7 +1,7 @@
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
-    id 'com.google.gms.google-services' // Firebase প্লাগইন
+    id 'com.google.gms.google-services'
 }
 
 android {
@@ -38,13 +38,13 @@ dependencies {
     
     // Firebase
     implementation platform('com.google.firebase:firebase-bom:32.7.0')
-    implementation 'com.google.firebase:firebase-firestore-ktx'
+    implementation 'com.google.firebase:firebase-database-ktx' // Realtime Database
     implementation 'com.google.firebase:firebase-messaging-ktx'
     
     // Coroutines
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
     
-    // Glide (ছবি লোড করার জন্য)
+    // Glide (ছবির জন্য)
     implementation 'com.github.bumptech.glide:glide:4.16.0'
     annotationProcessor 'com.github.bumptech.glide:compiler:4.16.0'
 }
