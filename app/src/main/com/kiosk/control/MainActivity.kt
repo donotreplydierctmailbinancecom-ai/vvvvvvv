@@ -47,7 +47,6 @@ class MainActivity : AppCompatActivity() {
     private var vibrator: Vibrator? = null
     private var isAlarmPlaying = false
     private var isUnlocked = false
-    private var isPermissionGranted = false
 
     private lateinit var database: FirebaseDatabase
 
@@ -83,7 +82,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showPermissionScreen() {
-        isPermissionGranted = false
         setContentView(R.layout.activity_permission)
         val btnGrant = findViewById<Button>(R.id.btnGrantPermission)
         
@@ -103,7 +101,6 @@ class MainActivity : AppCompatActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 101 || requestCode == 102) {
             if (hasRequiredPermissions()) {
-                isPermissionGranted = true
                 fetchRemoteSettingsAndStart()
             } else {
                 showPermissionScreen()
@@ -171,7 +168,6 @@ class MainActivity : AppCompatActivity() {
         isAlarmPlaying = true
         startVibration()
         playUserAudio()
-        lockVolumeButtons()
     }
 
     private fun setupKeypad() {
@@ -288,29 +284,6 @@ class MainActivity : AppCompatActivity() {
             return true
         }
         return super.onKeyDown(keyCode, event)
-    }
-
-    private fun lockVolumeButtons() {}
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (isPermissionGranted && !hasFocus && !isUnlocked) {
-            val intent = Intent(this, MainActivity::class.java)
-            intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-            startActivity(intent)
-        }
-    }
-
-    override fun onPause() {
-        super.onPause()
-        if (isPermissionGranted && !isUnlocked && isAlarmPlaying) {
-            val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-            if (powerManager.isInteractive) {
-                val intent = Intent(this, MainActivity::class.java)
-                intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                startActivity(intent)
-            }
-        }
     }
 
     override fun onBackPressed() {}
