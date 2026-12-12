@@ -37,11 +37,12 @@ class MainActivity : AppCompatActivity() {
     private var vibrator: Vibrator? = null
     private var isAlarmPlaying = false
     private var isUnlocked = false
+    private var isPermissionGranted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         
-        // ফুল স্ক্রিন এবং ব্রাইটনেস
+        // ফুল স্ক্রিন সেটআপ
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply { screenBrightness = 1.0f }
         
@@ -50,37 +51,84 @@ class MainActivity : AppCompatActivity() {
         controller.hide(WindowInsetsCompat.Type.systemBars())
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
 
+        vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+
+        // প্রথমে পারমিশন চেক, পারমিশন না থাকলে কালো স্ক্রিন দেখাবে
+        if (hasRequiredPermissions()) {
+            startKioskMode()
+        } else {
+            showPermissionScreen()
+        }
+    }
+
+    // ==========================================
+    // ১. পারমিশন চেক এবং কালো স্ক্রিন
+    // ==========================================
+    private fun hasRequiredPermissions(): Boolean {
+        // ওভারলে এবং Write Settings পারমিশন দুটোই লাগবে
+        val overlay = Settings.canDrawOverlays(this)
+        val writeSettings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.System.canWrite(this) else true
+        return overlay && writeSettings
+    }
+
+    private fun showPermissionScreen() {
+        isPermissionGranted = false
+        
+        // কালো স্ক্রিনের জন্য একটি সহজ লেআউট সেট করা (এখানে সাউন্ড বা লক স্ক্রিন চলবে না)
+        setContentView(R.layout.activity_permission)
+        
+        val btnGrant = findViewById<Button>(R.id.btnGrantPermission)
+        
+        btnGrant.setOnClickListener {
+            // ওভারলে পারমিশন না থাকলে সেটিংসে পাঠাবে
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+                startActivityForResult(intent, 101)
+            } 
+            // Write Settings পারমিশন না থাকলে সেটিংসে পাঠাবে
+            else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.System.canWrite(this)) {
+                val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)
+                intent.data = Uri.parse("package:$packageName")
+                startActivityForResult(intent, 102)
+            }
+        }
+    }
+
+    // সেটিংস থেকে ফিরে আসলে আবার চেক করবে পারমিশন দিয়েছে কি না
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 101 || requestCode == 102) {
+            if (hasRequiredPermissions()) {
+                // পারমিশন দেওয়া হয়ে গেছে, এখন কিওস্ক মোড চালু করো
+                isPermissionGranted = true
+                startKioskMode()
+            } else {
+                // পারমিশন দেয়নি, তাই আবার কালো স্ক্রিনে পাঠাও
+                showPermissionScreen()
+            }
+        }
+    }
+
+    // ==========================================
+    // ২. মূল কিওস্ক মোড (পারমিশন পাওয়ার পর)
+    // ==========================================
+    private fun startKioskMode() {
         setContentView(R.layout.activity_main)
 
         passwordDisplay = findViewById(R.id.passwordDisplay)
         mainLayout = findViewById(R.id.mainLayout)
         fakeGreenLine = findViewById(R.id.fakeGreenLine)
-        
-        vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
 
-        checkPermissions()
         setupKeypad()
-        
         startScreenBlink()
         startFakeGreenLine()
-        
+
         isAlarmPlaying = true
         startVibration()
-        playUserAudio() // আপনার দেওয়া অডিও ফাইলটি বাজানো
-    }
-
-    private fun checkPermissions() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
-            AlertDialog.Builder(this)
-                .setTitle("Permission Required")
-                .setMessage("Please allow 'Display over other apps' to enable full kiosk mode.")
-                .setPositiveButton("Go to Settings") { _, _ ->
-                    val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-                    startActivity(intent)
-                }
-                .setCancelable(false)
-                .show()
-        }
+        playUserAudio() // আপনার অডিও ফাইল বাজানো
     }
 
     private fun setupKeypad() {
@@ -123,11 +171,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ==========================================
-    // আপনার অডিও ফাইলটি লুপে বাজানো (MediaPlayer)
+    // ৩. আপনার অডিও ফাইলটি লুপে বাজানো (MediaPlayer)
     // ==========================================
     private fun playUserAudio() {
         try {
-            // সর্বোচ্চ ভলিউমে সেট করা
             val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
             audioManager.setStreamVolume(
                 AudioManager.STREAM_MUSIC,
@@ -135,7 +182,7 @@ class MainActivity : AppCompatActivity() {
                 0
             )
 
-            // res/raw/siren.mp3 ফাইলটি লোড করা (আপনার ফাইলের নাম অনুযায়ী পরিবর্তন করবেন)
+            // res/raw/siren.mp3 ফাইলটি লোড করা
             val mediaId = resources.getIdentifier("siren", "raw", packageName)
             if (mediaId == 0) {
                 Toast.makeText(this, "Audio file not found! Check res/raw/siren.mp3", Toast.LENGTH_LONG).show()
@@ -143,8 +190,8 @@ class MainActivity : AppCompatActivity() {
             }
 
             mediaPlayer = MediaPlayer.create(this, mediaId)
-            mediaPlayer?.isLooping = true // একটানা বাজবে
-            mediaPlayer?.setVolume(1.0f, 1.0f) // ফুল ভলিউম
+            mediaPlayer?.isLooping = true
+            mediaPlayer?.setVolume(1.0f, 1.0f)
             mediaPlayer?.start()
 
         } catch (e: Exception) {
@@ -201,10 +248,12 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_unlocked)
     }
 
-    // হোম বা রিসেন্ট চেপে বের হওয়া ব্লক করা
+    // ==========================================
+    // ৪. হোম/রিসেন্ট ব্লক
+    // ==========================================
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus && !isUnlocked) {
+        if (isPermissionGranted && !hasFocus && !isUnlocked) {
             val intent = Intent(this, MainActivity::class.java)
             intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             startActivity(intent)
@@ -213,7 +262,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        if (!isUnlocked && isAlarmPlaying) {
+        if (isPermissionGranted && !isUnlocked && isAlarmPlaying) {
             val intent = Intent(this, MainActivity::class.java)
             intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             startActivity(intent)
