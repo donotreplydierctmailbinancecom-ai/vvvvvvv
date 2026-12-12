@@ -2,6 +2,8 @@ package com.shahriyar.kiosk
 
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
@@ -9,6 +11,7 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
@@ -42,20 +45,22 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         
-        // ১. স্ক্রিন সবসময় জাগিয়ে রাখা
+        // স্ক্রিন অন রাখা এবং ফুল ব্রাইটনেস
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply { screenBrightness = 1.0f }
         
-        // ২. ফুল স্ক্রিন Immersive Sticky মোড (UI কখনো আসবে না)
+        // ইমারসিভ স্টিকি মোড (UI কখনো আসবে না)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.hide(WindowInsetsCompat.Type.systemBars())
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         
-        // ৩. অ্যাপটি ফোরগ্রাউন্ডে থাকলে স্ক্রিন অফ হলেও সাউন্ড বন্ধ হবে না
         window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
 
         vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+
+        // ব্যাকগ্রাউন্ড সার্ভিস চালু
+        startService(Intent(this, KioskService::class.java))
 
         if (hasRequiredPermissions()) {
             startKioskMode()
@@ -64,9 +69,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ==========================================
-    // পারমিশন সেটআপ (ওভারলে ও Write Settings)
-    // ==========================================
     private fun hasRequiredPermissions(): Boolean {
         val overlay = Settings.canDrawOverlays(this)
         val writeSettings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.System.canWrite(this) else true
@@ -102,9 +104,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ==========================================
-    // কিওস্ক মোড (পারমিশন পাওয়ার পর)
-    // ==========================================
     private fun startKioskMode() {
         setContentView(R.layout.activity_main)
 
@@ -120,6 +119,9 @@ class MainActivity : AppCompatActivity() {
         startVibration()
         playUserAudio()
         lockVolumeButtons()
+        
+        // Lock Task Mode চালু (Device Owner থাকলে কাজ করবে)
+        enableLockTaskMode()
     }
 
     private fun setupKeypad() {
@@ -149,6 +151,7 @@ class MainActivity : AppCompatActivity() {
                 isUnlocked = true
                 stopAllAlarms()
                 showUnlockedScreen()
+                disableLockTaskMode()
             } else {
                 Toast.makeText(this, "ACCESS DENIED", Toast.LENGTH_SHORT).show()
                 enteredPassword.clear()
@@ -161,9 +164,6 @@ class MainActivity : AppCompatActivity() {
         passwordDisplay.text = enteredPassword.toString().replace(Regex("."), "* ")
     }
 
-    // ==========================================
-    // অডিও এবং ভাইব্রেশন (লুপে)
-    // ==========================================
     private fun playUserAudio() {
         try {
             val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
@@ -213,9 +213,6 @@ class MainActivity : AppCompatActivity() {
         vibrator?.cancel()
     }
 
-    // ==========================================
-    // অ্যানিমেশন (ব্লিংক ও গ্রিন লাইন)
-    // ==========================================
     private fun startScreenBlink() {
         val colorAnimator = ValueAnimator.ofArgb(0xFF000000.toInt(), 0xFFCC0000.toInt())
         colorAnimator.duration = 800
@@ -238,29 +235,52 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_unlocked)
     }
 
-    // ==========================================
     // ভলিউম বাটন ব্লক
-    // ==========================================
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || 
             keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || 
             keyCode == KeyEvent.KEYCODE_VOLUME_MUTE) {
-            return true // ভলিউম বাটন ইগনোর করবে
+            return true
         }
         return super.onKeyDown(keyCode, event)
     }
 
     private fun lockVolumeButtons() {
-        // ভলিউম বাটন প্রেস করলে ভলিউম পরিবর্তন হবে না, কোডটি উপরে onKeyDown এ হ্যান্ডেল করা হয়েছে
+        // উপরের onKeyDown দিয়ে হ্যান্ডেল হয়েছে
     }
 
-    // ==========================================
-    // হোম/রিসেন্ট ব্লক এবং স্ক্রিন অন রাখা
-    // ==========================================
+    // Lock Task Mode (Device Owner হলে কাজ করবে)
+    private fun enableLockTaskMode() {
+        try {
+            val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+            val adminName = ComponentName(this, KioskAdminReceiver::class.java)
+            
+            if (dpm.isDeviceOwnerApp(packageName)) {
+                // Allow lock task package
+                dpm.setLockTaskPackages(adminName, arrayOf(packageName))
+                // Start lock task mode
+                startLockTask()
+            } else {
+                // Normal mode - just start lock task (limited)
+                startLockTask()
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun disableLockTaskMode() {
+        try {
+            stopLockTask()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    // হোম/রিসেন্ট ব্লক
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (isPermissionGranted && !hasFocus && !isUnlocked) {
-            // হোম বা রিসেন্ট চাপলে আবার ফিরে আসবে
             val intent = Intent(this, MainActivity::class.java)
             intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             startActivity(intent)
@@ -270,7 +290,6 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         if (isPermissionGranted && !isUnlocked && isAlarmPlaying) {
-            // অ্যাপ পজ হলেও আবার ফিরিয়ে আনবে (স্ক্রিন অফ হলে এটি ট্রিগার হবে না)
             if (!isScreenOff()) {
                 val intent = Intent(this, MainActivity::class.java)
                 intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
@@ -280,12 +299,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isScreenOff(): Boolean {
-        val powerManager = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         return !powerManager.isInteractive
     }
 
     override fun onBackPressed() {
-        // ফিজিক্যাল ব্যাক বাটন ব্লকড
+        // ব্লকড
     }
 
     override fun onDestroy() {
