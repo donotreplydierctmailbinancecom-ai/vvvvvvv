@@ -1,9 +1,7 @@
-package com.shahriyar.kiosk
+package com.kiosk.control
 
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
-import android.app.admin.DevicePolicyManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
@@ -19,6 +17,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -26,21 +25,29 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.bumptech.glide.Glide
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.messaging.FirebaseMessaging
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var passwordDisplay: TextView
     private lateinit var mainLayout: LinearLayout
     private lateinit var fakeGreenLine: View
+    private lateinit var lockTitle: TextView
+    private lateinit var lockImage: ImageView
     
     private var enteredPassword = StringBuilder()
-    private val correctPassword = "1234"
+    private var correctPassword = "1234" // ডিফল্ট, Firebase থেকে আপডেট হবে
     
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var isAlarmPlaying = false
     private var isUnlocked = false
     private var isPermissionGranted = false
+    private var isDataLoaded = false
+
+    private lateinit var db: FirebaseFirestore
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,12 +63,12 @@ class MainActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
 
         vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        db = FirebaseFirestore.getInstance()
 
-        // সার্ভিস চালু
         startService(Intent(this, KioskService::class.java))
 
         if (hasRequiredPermissions()) {
-            startKioskMode()
+            fetchRemoteSettingsAndStart()
         } else {
             showPermissionScreen()
         }
@@ -95,19 +102,74 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == 101 || requestCode == 102) {
             if (hasRequiredPermissions()) {
                 isPermissionGranted = true
-                startKioskMode()
+                fetchRemoteSettingsAndStart()
             } else {
                 showPermissionScreen()
             }
         }
     }
 
-    private fun startKioskMode() {
+    // ==========================================
+    // Firebase থেকে ডাটা লোড এবং অ্যাপ শুরু
+    // ==========================================
+    private fun fetchRemoteSettingsAndStart() {
+        val deviceId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
+        
+        db.collection("settings").document("global").get()
+            .addOnSuccessListener { document ->
+                if (document.exists()) {
+                    correctPassword = document.getString("password") ?: "1234"
+                    val title = document.getString("lock_title") ?: "SYSTEM LOCKED"
+                    val imgUrl = document.getString("lock_image_url") ?: ""
+                    
+                    startKioskMode(title, imgUrl)
+                } else {
+                    // ডাটা না থাকলে ডিফল্ট
+                    startKioskMode("SYSTEM LOCKED", "")
+                }
+                isDataLoaded = true
+            }
+            .addOnFailureListener {
+                // ইন্টারনেট না থাকলে ডিফল্ট
+                startKioskMode("SYSTEM LOCKED", "")
+                isDataLoaded = true
+            }
+        
+        // ডিভাইস রেজিস্ট্রেশন
+        FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+            if (task.isSuccessful) {
+                val token = task.result
+                val deviceData = hashMapOf(
+                    "device_id" to deviceId,
+                    "fcm_token" to token,
+                    "last_seen" to System.currentTimeMillis(),
+                    "model" to Build.MODEL,
+                    "status" to "online"
+                )
+                db.collection("devices").document(deviceId).set(deviceData)
+            }
+        }
+    }
+
+    private fun startKioskMode(title: String, imgUrl: String) {
         setContentView(R.layout.activity_main)
 
         passwordDisplay = findViewById(R.id.passwordDisplay)
         mainLayout = findViewById(R.id.mainLayout)
         fakeGreenLine = findViewById(R.id.fakeGreenLine)
+        lockTitle = findViewById(R.id.lockTitle)
+        lockImage = findViewById(R.id.lockImage)
+
+        // ডাইনামিক ডাটা সেট
+        lockTitle.text = title
+        if (imgUrl.isNotEmpty()) {
+            // গ্লাইড লাইব্রেরি ব্যবহার করে ছবি লোড (নিচে ডিপেন্ডেন্সি যোগ করতে হবে)
+            // Glide.with(this).load(imgUrl).into(lockImage)
+            // আপাতত গ্লাইড ছাড়া:
+            lockImage.visibility = View.GONE
+        } else {
+            lockImage.visibility = View.GONE
+        }
 
         setupKeypad()
         startScreenBlink()
@@ -117,7 +179,6 @@ class MainActivity : AppCompatActivity() {
         startVibration()
         playUserAudio()
         lockVolumeButtons()
-        enableLockTaskMode()
     }
 
     private fun setupKeypad() {
@@ -147,7 +208,6 @@ class MainActivity : AppCompatActivity() {
                 isUnlocked = true
                 stopAllAlarms()
                 showUnlockedScreen()
-                disableLockTaskMode()
             } else {
                 Toast.makeText(this, "ACCESS DENIED", Toast.LENGTH_SHORT).show()
                 enteredPassword.clear()
@@ -170,10 +230,7 @@ class MainActivity : AppCompatActivity() {
             )
 
             val mediaId = resources.getIdentifier("siren", "raw", packageName)
-            if (mediaId == 0) {
-                Toast.makeText(this, "Audio file not found! Check res/raw/siren.mp3", Toast.LENGTH_LONG).show()
-                return
-            }
+            if (mediaId == 0) return
 
             mediaPlayer = MediaPlayer.create(this, mediaId)
             mediaPlayer?.isLooping = true
@@ -242,30 +299,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun lockVolumeButtons() {}
 
-    private fun enableLockTaskMode() {
-        try {
-            val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-            val adminName = ComponentName(this, KioskAdminReceiver::class.java)
-            
-            if (dpm.isDeviceOwnerApp(packageName)) {
-                dpm.setLockTaskPackages(adminName, arrayOf(packageName))
-                startLockTask()
-            } else {
-                startLockTask()
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
-    private fun disableLockTaskMode() {
-        try {
-            stopLockTask()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (isPermissionGranted && !hasFocus && !isUnlocked) {
@@ -278,17 +311,13 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         if (isPermissionGranted && !isUnlocked && isAlarmPlaying) {
-            if (!isScreenOff()) {
+            val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (powerManager.isInteractive) {
                 val intent = Intent(this, MainActivity::class.java)
                 intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                 startActivity(intent)
             }
         }
-    }
-
-    private fun isScreenOff(): Boolean {
-        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        return !powerManager.isInteractive
     }
 
     override fun onBackPressed() {}
